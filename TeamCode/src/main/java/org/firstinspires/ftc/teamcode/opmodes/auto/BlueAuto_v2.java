@@ -33,13 +33,11 @@ public class BlueAuto_v2 extends LinearOpMode {
     private Follower follower;
     private Limelight3A limelight;
 
-    List<Integer> farSideTags = List.of(42, 43, 44, 45);
-    List<Integer> closeSideTags = List.of(38, 39, 40, 41);
-    private static final double FAR_SIDE_Y = 70;
+    private final List<Integer> farSideTags = List.of(42, 43, 44, 45);
+    private static final long CAMERA_SETTLE_MS = 200;
     private static final long SCAN_TIMEOUT_MS = 1000;
 
-    private List<Integer> activeTags = farSideTags;
-    private int seenTag = -1;   // -1 = no relevant tag seen
+    private int seenTag = -1;
     private long scanStartMs;
 
     /* biobuzzsolo_v2: This bot goes from the parked position infront of nearside hive to garden. Then goes to farside flower
@@ -58,16 +56,17 @@ public class BlueAuto_v2 extends LinearOpMode {
     private final Pose floorLoot1Control2 = poseFactory.of(47.0041, 30.0523, 0);
     private final Pose flowerPick2Start = poseFactory.of(11.5246, 22.6773, 150);
     private final Pose flowerPick2 = poseFactory.of(11.0902, 42.833, 150);
-    private final Pose parkStart = poseFactory.of(11.0902, 42.833, 150);
+    private final Pose nearShot = poseFactory.of(20.2537, 46.9651, 10);
+    private final Pose farShotControl = poseFactory.of(28.02, 105.1629, 0);
+    private final Pose farShot = poseFactory.of(46.6721, 116.9817, 90);
     private final Pose park = poseFactory.of(42.624, 10.4929, 270);
     private final Pose parkControl1 = poseFactory.of(19.6066, 19.5768, 0);
     private final Pose parkControl2 = poseFactory.of(40.5943, 26.7306, 0);
 
-    
-
     // Autonomous routine
     public Command autoRoutine() {
         return sequential(
+                waitMs(1500),
                 AutoShot(),
                 intakeOn(),
                 follow(follower, gardenPick()),
@@ -82,14 +81,24 @@ public class BlueAuto_v2 extends LinearOpMode {
                 follow(follower, floorLoot1()),
                 AutoShot(),
                 dropRamp(),
-                //Should be condition that checks to see if tag fell. if so then we can take the flower and go to the other side
-                //if not then we shoot flower pick 2 to the same hive.
+                intakeOn(),
                 follow(follower, flowerPick2()),
-                AutoShot(),
-                rampUp(),
                 intakeOff(),
+                rampUp(),
+                follow(follower, nearShotPath()),
+                scanTags(),
+                // A fresh far-side detection selects the opposite shooting position.
+                conditional(
+                        () -> farSideTags.contains(seenTag),
+                        sequential(
+                                follow(follower, farShotPath()),
+                                AutoShot(),
+                                follow(follower, returnFromFarShot())
+                        ),
+                        AutoShot()
+                ),
+                instant(() -> Christopher.shooter.idle = false),
                 follow(follower, park())
-
         );
     }
 
@@ -109,6 +118,7 @@ public class BlueAuto_v2 extends LinearOpMode {
 
         waitForStart();
         if (isStopRequested()) return;
+        Christopher.shooter.idle = true;
         schedule(autoRoutine());
 
         while (opModeIsActive()) {
@@ -149,17 +159,31 @@ public class BlueAuto_v2 extends LinearOpMode {
         return Paths.line(flowerPick2Start, flowerPick2).linear(flowerPick2Start, flowerPick2);
     }
 
+    private Path nearShotPath() {
+        return Paths.line(flowerPick2, nearShot).linear(flowerPick2, nearShot);
+    }
+
+    private Path farShotPath() {
+        return Paths.curve(nearShot, farShotControl, farShot).linear(nearShot, farShot);
+    }
+
+    private Path returnFromFarShot() {
+        return Paths.curve(farShot, farShotControl, nearShot).linear(farShot, nearShot);
+    }
+
     public Path park() {
-        return Paths.curve(parkStart, parkControl1, parkControl2, park).linear(parkStart, park);
+        return Paths.curve(nearShot, parkControl1, parkControl2, park).linear(nearShot, park);
     }
 
     private Command AutoShot(){
         return sequential(
+                intakeOff(),
                 instant(() -> Christopher.intake.isShooting = true),
                 instant(() -> Christopher.shooter.openStopper()),
                 waitMs(400),
                 instant(() -> Christopher.intake.setPower(1,1)),
                 waitMs(300),
+                intakeOff(),
                 instant(() -> Christopher.shooter.closeStopper()),
                 instant(() -> Christopher.intake.isShooting = false)
         );
@@ -186,17 +210,15 @@ public class BlueAuto_v2 extends LinearOpMode {
         if (result == null || !result.isValid()) return -1;
         if (result.getStaleness() > 100) return -1;
         for (LLResultTypes.FiducialResult tag : result.getFiducialResults()) {
-            if (activeTags.contains(tag.getFiducialId())) return tag.getFiducialId();
+            if (farSideTags.contains(tag.getFiducialId())) return tag.getFiducialId();
         }
         return -1;
     }
 
     private Command scanTags() {
         return sequential(
-                waitMs(2000),
+                waitMs(CAMERA_SETTLE_MS),
                 instant(() -> {
-                    // tag set is chosen here, at the moment the scan starts
-                    activeTags = follower.pose().y() > FAR_SIDE_Y ? farSideTags : closeSideTags;
                     seenTag = -1;
                     scanStartMs = System.currentTimeMillis();
                 }),

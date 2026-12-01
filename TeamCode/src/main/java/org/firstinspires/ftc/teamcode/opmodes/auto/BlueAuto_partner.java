@@ -74,7 +74,6 @@ public class BlueAuto_partner extends LinearOpMode {
                 follow(follower, flowerPick2()),
                 AutoShot(),
                 rampUp(),
-                intakeOff(), //this makes no sense physically, it would take so long for it to turn on and off.
                 intakeOn(),
                 follow(follower, gardenPick()),
                 AutoShot(),
