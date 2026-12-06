@@ -6,7 +6,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.seattlesolvers.solverslib.controller.PIDFController;
 import com.seattlesolvers.solverslib.hardware.motors.Motor;
 
-import static com.seattlesolvers.solverslib.util.MathUtils.clamp;
+import org.firstinspires.ftc.teamcode.utils.subsystems.Shooter;
 
 @TeleOp(name = "Shooter PIDF Tuning", group = "Test")
 @Configurable
@@ -16,7 +16,7 @@ public class ShooterPIDFTuning extends OpMode {
     public static double P = 0.001;
     public static double F = 0.000385;
 
-    public static double TARGET_VELOCITY = 1600; // ticks/sec
+    public static double TARGET_VELOCITY = Shooter.MAX_TARGET_VELOCITY; // ticks/sec
     public static boolean SHOOTER_ON = false;
     public static double INTAKE_POWER = 0;
 
@@ -28,6 +28,7 @@ public class ShooterPIDFTuning extends OpMode {
     private Motor intake;
 
     private PIDFController controller;
+    private final Shooter.FlywheelPowerLimiter powerLimiter = new Shooter.FlywheelPowerLimiter();
 
     @Override
     public void init() {
@@ -55,37 +56,30 @@ public class ShooterPIDFTuning extends OpMode {
         controller.setP(P);
         controller.setF(F);
 
-        double currentVelocity = getVelocity();
-        double power = 0;
+        double currentVelocity = Math.abs(shooter1.getCorrectedVelocity());
+        double targetVelocity = Shooter.limitTargetVelocity(TARGET_VELOCITY);
+        double requestedPower = 0;
 
-        if (SHOOTER_ON) {
-            controller.setSetPoint(TARGET_VELOCITY);
-
-            power = controller.calculate(currentVelocity);
-
-            // Shooter should never reverse
-            power = clamp(power, 0.0, 1.0);
+        if (SHOOTER_ON && targetVelocity > 0 && Double.isFinite(currentVelocity)) {
+            controller.setSetPoint(targetVelocity);
+            requestedPower = controller.calculate(currentVelocity);
         } else {
             controller.reset();
-            power = 0;
         }
         intake.set(INTAKE_POWER);
 
+        double power = powerLimiter.apply(requestedPower, currentVelocity);
         setPower(power);
 
         // ===== TELEMETRY =====
         telemetry.addData("Shooter On", SHOOTER_ON);
-        telemetry.addData("Target Velocity", TARGET_VELOCITY);
+        telemetry.addData("Target Velocity", targetVelocity);
         telemetry.addData("Current Velocity", currentVelocity);
-        telemetry.addData("Error", TARGET_VELOCITY - currentVelocity);
+        telemetry.addData("Error", targetVelocity - currentVelocity);
         telemetry.addData("P", P);
         telemetry.addData("F", F);
         telemetry.addData("Power Output", power);
         telemetry.update();
-    }
-
-    private double getVelocity() {
-        return -shooter2.getCorrectedVelocity();
     }
 
     private void setPower(double power) {

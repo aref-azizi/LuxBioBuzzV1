@@ -11,7 +11,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 import java.util.ArrayList;
-public class CVPathGen {
+public class CVPathGen implements AutoCloseable {
     private Limelight3A ll;
     private Follower follower;
     private boolean isRed;
@@ -48,6 +48,14 @@ public class CVPathGen {
 
 
     }
+
+    @Override
+    public void close() {
+        if (ll != null) {
+            ll.stop();
+        }
+    }
+
     public ArrayList<Pose> getBalls(boolean sim){
         if(sim) return simBall;
         ArrayList<double[]> relativeBalls = new ArrayList<>();
@@ -64,9 +72,9 @@ public class CVPathGen {
             }
             for(double[] ball : relativeBalls){
                 Pose projected = ballConverter(ball, po);
-+                if (projected != null) {
-+                    absoluteBalls.add(projected);
-+                }
+                if (projected != null) {
+                    absoluteBalls.add(projected);
+                }
             }
         }
         drawAll(absoluteBalls);
@@ -83,14 +91,10 @@ public class CVPathGen {
         Matrix absoluteRay = cameraAdjustments(curpose).times(cameraRay);
 
         double vertical = absoluteRay.get(2, 0);
-+        if (!Double.isFinite(vertical) || vertical >= 0.0) {
-+            return null;
-+        }
-+        double dist = -CVConstants.CAMERA_HEIGHT / vertical;
-@@
-+        if (!Double.isFinite(x) || !Double.isFinite(y)) {
-+            return null;
-+        }
+        if (!Double.isFinite(vertical) || vertical >= 0.0) {
+            return null;
+        }
+        double dist = -CVConstants.CAMERA_HEIGHT / vertical;
 
         Matrix cam = new Matrix(
                 new double[][] {
@@ -101,6 +105,9 @@ public class CVPathGen {
         );
         double x = cam.get(0,0) + absoluteRay.get(0,0) * dist;
         double y = cam.get(1,0) + absoluteRay.get(1,0) * dist;
+        if (!Double.isFinite(x) || !Double.isFinite(y)) {
+            return null;
+        }
         return new Pose(x, y, 0);
     }
 

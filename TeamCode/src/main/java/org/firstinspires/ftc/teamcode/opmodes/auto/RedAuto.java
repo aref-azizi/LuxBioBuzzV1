@@ -124,7 +124,7 @@ public class RedAuto extends LinearOpMode {
         // Christopher must be initialized before anything touches its subsystems.
         // startPose has to be set first because init() uses it in AUTO.
         Christopher.startPose = start;
-        Christopher.init(hardwareMap, Christopher.MatchState.AUTO, Christopher.Alliance.BLUE);
+        Christopher.init(hardwareMap, Christopher.MatchState.AUTO, Christopher.Alliance.RED);
         follower = Christopher.drivetrain.follower;
 
         limelight = hardwareMap.get(Limelight3A.class, "limelight"); // must match your hardware config name

@@ -71,7 +71,7 @@ public class Intake extends SubsystemBase {
         intake.setZeroPowerBehavior(Motor.ZeroPowerBehavior.BRAKE);
         transfer.setZeroPowerBehavior(Motor.ZeroPowerBehavior.BRAKE);
 
-        transfer.setInverted(true);
+        transfer.setInverted(false);
 
         intake.set(0);
         transfer.set(0);

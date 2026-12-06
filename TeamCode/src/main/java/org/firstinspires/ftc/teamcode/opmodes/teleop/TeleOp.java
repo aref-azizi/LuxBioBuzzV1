@@ -28,9 +28,13 @@ public class TeleOp extends CommandOpMode {
     private final ElapsedTime shootDelayTimer = new ElapsedTime();
     private boolean shootingSequenceStarted = false;
 
+    protected Christopher.Alliance selectedAlliance() {
+        return Storage.alliance;
+    }
+
     @Override
     public void initialize() {
-        Christopher.init(hardwareMap, Christopher.MatchState.TELEOP, Storage.alliance);
+        Christopher.init(hardwareMap, Christopher.MatchState.TELEOP, selectedAlliance());
 
         sowmyan = new GamepadEx(gamepad1);
         jonathan = new GamepadEx(gamepad2);
@@ -138,9 +142,13 @@ public class TeleOp extends CommandOpMode {
         telemetry.addData("robot x ",              Christopher.drivetrain.follower.pose().x());
         telemetry.addData("robot y ",              Christopher.drivetrain.follower.pose().y());
         telemetry.addData("heading (deg) ",        Math.toDegrees(Christopher.drivetrain.follower.pose().heading()));
+        telemetry.addData("HIVE target", "%s (%.2f, %.2f)", Christopher.alliance,
+                Christopher.goalShooter.getX(), Christopher.goalShooter.getY());
+        telemetry.addData("turret command (deg)", "%.2f", Math.toDegrees(turret.getCommandedAngle()));
         telemetry.addData("distance ",             shooter.distance);
-        telemetry.addData("shooter setpoint ",     shooter.controller.getSetPoint());
+        telemetry.addData("shooter setpoint ",     shooter.targetVelocity);
         telemetry.addData("shooter velo ",         shooter.getVelocity());
+        telemetry.addData("shooter power ",        "%.2f", shooter.power);
         telemetry.addData("velo add ", shooter.add);
         telemetry.addData("ramp ", intake.rampDown);
         telemetry.update();

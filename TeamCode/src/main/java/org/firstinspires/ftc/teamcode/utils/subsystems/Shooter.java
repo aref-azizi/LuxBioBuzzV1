@@ -8,6 +8,7 @@ import com.pedropathing.math.Vector;
 import com.pedropathing.math.Vector2D;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
 import com.seattlesolvers.solverslib.command.SubsystemBase;
 import com.seattlesolvers.solverslib.controller.PIDFController;
 import com.seattlesolvers.solverslib.hardware.motors.Motor;
@@ -32,6 +33,9 @@ public class Shooter extends SubsystemBase {
     public static double F = 0.0007;//0.0008
     public PIDFController controller = new PIDFController(P, 0, D, F);
     public static double TOLERANCE = 100;
+    public static final double MAX_TARGET_VELOCITY = 1275; // Encoder ticks per second
+    private static final double MAX_MOTOR_POWER = 0.90;
+    private final FlywheelPowerLimiter powerLimiter = new FlywheelPowerLimiter();
 
     public static double STOPPER_OPEN = 0.95;
     public static double STOPPER_CLOSED = 0.5;
@@ -123,19 +127,19 @@ public class Shooter extends SubsystemBase {
         controller.setTolerance(TOLERANCE);
         controller.setSetPoint(0);
         //TODO: Tune all LUT tables
-        lutVelocity.add(-30, 50);
-        lutVelocity.add(0, 650);
-        lutVelocity.add(27.5, 750);
-        lutVelocity.add(32, 800);
-        lutVelocity.add(49, 910);
-        lutVelocity.add(61, 1000);
-        lutVelocity.add(78, 1100);
-        lutVelocity.add(105.2, 1150);
-        lutVelocity.add(109.25, 1200);
-        lutVelocity.add(118, 1300);
-        lutVelocity.add(122.5, 1400);
-        lutVelocity.add(200, 1450);
-        lutVelocity.add(300, 1500);
+        lutVelocity.add(-30, 42.5);
+        lutVelocity.add(0, 552.5);
+        lutVelocity.add(27.5, 637.5);
+        lutVelocity.add(32, 680);
+        lutVelocity.add(49, 773.5);
+        lutVelocity.add(61, 850);
+        lutVelocity.add(78, 935);
+        lutVelocity.add(105.2, 977.5);
+        lutVelocity.add(109.25, 1020);
+        lutVelocity.add(118, 1105);
+        lutVelocity.add(122.5, 1190);
+        lutVelocity.add(200, 1232.5);
+        lutVelocity.add(300, 1275);
 
         lutHood.add(-30, 1);
         lutHood.add(0, 1);
@@ -179,7 +183,7 @@ public class Shooter extends SubsystemBase {
             targetVelocity = 0;
         }
         else {
-            targetVelocity = lutVelocity.get(effectiveDistance) + add;
+            targetVelocity = limitTargetVelocity(lutVelocity.get(effectiveDistance) + add);
         }
         if (targetVelocity > 0) {
             driveToVelocity(targetVelocity);
@@ -258,15 +262,25 @@ public class Shooter extends SubsystemBase {
     private void driveToVelocity(double targetVelocity) {
         controller.setSetPoint(targetVelocity);
         double currentVelocity = getVelocity();
-        power = controller.calculate(currentVelocity);
-        if (enableWheelAccelFeedforward && !idle) {
-            power += sampleWheelAccelFeedforward();
+        if (!Double.isFinite(currentVelocity)) {
+            controller.reset();
+            setPower(0, currentVelocity);
+            return;
         }
-        setPower(power);
+
+        double requestedPower = controller.calculate(Math.abs(currentVelocity));
+        if (enableWheelAccelFeedforward && !idle) {
+            requestedPower += sampleWheelAccelFeedforward();
+        }
+        setPower(requestedPower, currentVelocity);
     }
 
     public void setVelocity(double velocity) {
-        controller.setSetPoint(velocity);
+        controller.setSetPoint(limitTargetVelocity(velocity));
+    }
+
+    public static double limitTargetVelocity(double velocity) {
+        return Double.isFinite(velocity) ? clamp(velocity, 0, MAX_TARGET_VELOCITY) : 0;
     }
 
     public double getVelocity() {
@@ -289,10 +303,42 @@ public class Shooter extends SubsystemBase {
         return lutTimeOfFlight.get(dist);
     }
 
-    public void setPower(double power) {
-        power = clamp(power, -1.0, 1.0);
+    public void setPower(double requestedPower) {
+        setPower(requestedPower, requestedPower > 0 ? getVelocity() : 0);
+    }
+
+    private void setPower(double requestedPower, double currentVelocity) {
+        power = powerLimiter.apply(requestedPower, currentVelocity);
         shooter1.set(power);
         shooter2.set(-power);
+    }
+
+    /** Limits forward flywheel power using the measured encoder speed. */
+    public static final class FlywheelPowerLimiter {
+        private static final double SPEED_MARGIN_FRACTION = 0.06;
+        private static final double POWER_ADJUSTMENT_PER_SEC = 0.45;
+        private static final double MAX_RAMP_STEP_SECONDS = 0.05;
+
+        private final ElapsedTime timer = new ElapsedTime();
+        private double appliedPower;
+
+        public double apply(double requestedPower, double encoderVelocity) {
+            double dt = Math.min(timer.seconds(), MAX_RAMP_STEP_SECONDS);
+            timer.reset();
+
+            double speed = Math.abs(encoderVelocity);
+            if (!Double.isFinite(requestedPower) || !Double.isFinite(speed) || speed >= MAX_TARGET_VELOCITY) {
+                appliedPower = 0;
+                return appliedPower;
+            }
+
+            // Leave room for the wheel to coast upward between encoder samples.
+            double speedErrorFraction = 1 - SPEED_MARGIN_FRACTION - speed / MAX_TARGET_VELOCITY;
+            double powerLimit = clamp(appliedPower + POWER_ADJUSTMENT_PER_SEC * speedErrorFraction * dt,
+                    0, MAX_MOTOR_POWER);
+            appliedPower = clamp(requestedPower, 0, powerLimit);
+            return appliedPower;
+        }
     }
 
 

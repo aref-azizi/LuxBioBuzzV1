@@ -25,14 +25,16 @@ public class Christopher {
     }
 
     public enum Alliance {
-
-        BLUE
-
+        BLUE,
+        RED
     }
 
     public static final Pose BLUE_START_POSE       = new Pose(30.5, 7.5, Math.toRadians(180));
     public static final Vector2d HIVE_START         = new Vector2d(57.8, 51.5);
     public static final Vector2d HIVE_DOWN          = new Vector2d(57.8, 89.5);
+    // Red start-cell aim point from the intersection of two stationary sight lines.
+    private static final Vector2d RED_HIVE_START   = new Vector2d(31.78, 54.41);
+    private static final Vector2d RED_HIVE_DOWN    = new Vector2d(RED_HIVE_START.getX(), HIVE_DOWN.getY());
 
 
     public static MatchState matchState;
@@ -44,10 +46,20 @@ public class Christopher {
     public static Pose       startPose;
     public static Vector2d   goalShooter = HIVE_START;
 
+    public static Vector2d hiveTargetAt(double robotY) {
+        boolean goalDown = robotY > 72;
+        if (alliance == Alliance.RED) {
+            return goalDown ? RED_HIVE_DOWN : RED_HIVE_START;
+        }
+        return goalDown ? HIVE_DOWN : HIVE_START;
+    }
+
     public static void init(HardwareMap hardwareMap, MatchState matchState, Alliance alliance) {
         Christopher.matchState = matchState;
 
         Christopher.alliance = alliance;
+        Pose initialPose = matchState == MatchState.AUTO ? startPose : Storage.pose;
+        goalShooter = hiveTargetAt(initialPose.y());
 
         drivetrain = new Drivetrain(hardwareMap);
         turret     = new Turret(hardwareMap);   // reads Storage in constructor to restore offset
@@ -56,7 +68,7 @@ public class Christopher {
 
         Storage.alliance = alliance;
 
-        Christopher.drivetrain.follower.setPose(matchState == MatchState.AUTO ? startPose : Storage.pose);
+        Christopher.drivetrain.follower.setPose(initialPose);
         Christopher.drivetrain.follower.update();
 
         CommandScheduler.getInstance().registerSubsystem(drivetrain, turret, intake, shooter);

@@ -4,12 +4,12 @@ import org.firstinspires.ftc.teamcode.utils.Christopher;
 
 import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.math.Pose;
-import com.pedropathing.math.Vector;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.seattlesolvers.solverslib.command.SubsystemBase;
+import com.seattlesolvers.solverslib.geometry.Vector2d;
 
 /**
  * Turret driven by two positional Axon Mini+ servos, geared 1:1 to the turret.
@@ -150,8 +150,6 @@ public class Turret extends SubsystemBase {
     private double prevDesired;
     private double targetOmega = 0.0;
 
-    private boolean goalInit = false;
-
     // wrap state / debug
     private double lastBase = 0.0;
     private boolean baseInit = false;
@@ -159,7 +157,6 @@ public class Turret extends SubsystemBase {
     public int reversalCount = 0;
     /** Raw wrapped aim angle before range fitting (deg). */
     public double desiredDeg = 0.0;
-    private boolean lastGoalDown = false;
 
     private double appliedPwmMin = -1, appliedPwmMax = -1;
 
@@ -197,12 +194,21 @@ public class Turret extends SubsystemBase {
         final double lo = loRad();
         final double hi = hiRad();
 
+        Pose robotPose = Christopher.drivetrain.follower.pose();
+        Vector2d goal = Christopher.hiveTargetAt(robotPose.y());
+        if (goal != Christopher.goalShooter) {
+            // A change of CELL is a target jump, so skip the lead derivative this loop.
+            hasPrevTarget = false;
+            targetOmega = 0.0;
+        }
+        Christopher.goalShooter = goal;
+
         // ------------------------------------------------------------
         // 1. Desired turret angle relative to robot (unclamped, signed)
         // ------------------------------------------------------------
         double desired;
         if (enableAim) {
-            desired = computeAim(dt, dtValid);
+            desired = computeAim(robotPose, goal);
         } else {
             desired = homePos;
             resetTracking();
@@ -249,8 +255,7 @@ public class Turret extends SubsystemBase {
     // Aim computation (with shoot-on-the-move)
     // =========================
 
-    private double computeAim(double dt, boolean dtValid) {
-        Pose robotPose = Christopher.drivetrain.follower.pose();
+    private double computeAim(Pose robotPose, Vector2d goal) {
         double rx = robotPose.x();
         double ry = robotPose.y();
         double heading = robotPose.heading();
@@ -274,25 +279,8 @@ public class Turret extends SubsystemBase {
         double tx = rx + turretOffsetX * cos - turretOffsetY * sin;
         double ty = ry + turretOffsetX * sin + turretOffsetY * cos;
 
-        // Pick the goal
-        double gx, gy;
-        boolean goalDown = ry > 72;
-        if (goalDown) {
-            gx = Christopher.HIVE_DOWN.getX();
-            gy = Christopher.HIVE_DOWN.getY();
-            Christopher.goalShooter = Christopher.HIVE_DOWN;
-        } else {
-            gx = Christopher.HIVE_START.getX();
-            gy = Christopher.HIVE_START.getY();
-            Christopher.goalShooter = Christopher.HIVE_START;
-        }
-        if (goalInit && goalDown != lastGoalDown) {
-            // target jumped to a different goal, don't differentiate across it
-            hasPrevTarget = false;
-            targetOmega = 0.0;
-        }
-        lastGoalDown = goalDown;
-        goalInit = true;
+        double gx = goal.getX();
+        double gy = goal.getY();
 
         // Shoot on the move: aim at goal - v * tof (iterate since tof depends on distance)
         double aimX = gx;
